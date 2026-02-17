@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Virtual Physics Lab: Spring Scale</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --primary: #2563eb;
+            --bg-canvas: #f8fafc;
+            --spring-color: #64748b;
+        }
+
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background-color: #f1f5f9;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: relative;
+            width: 100%;
+            height: 600px;
+            background: var(--bg-canvas);
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.05);
+            cursor: crosshair;
+        }
+
+        .weight-item {
+            cursor: grab;
+            transition: transform 0.1s ease;
+        }
+        .weight-item:active {
+            cursor: grabbing;
+        }
+
+        .lab-panel {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+        }
+
+        /* Tooltip style for readouts */
+        .measurement-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.25rem 0.75rem;
+            background: #eff6ff;
+            color: #1e40af;
+            border-radius: 9999px;
+            font-weight: 600;
+            font-size: 0.875rem;
+            border: 1px solid #bfdbfe;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-4 gap-6">
+        
+        <!-- Sidebar: Tools & Instructions -->
+        <div class="lg:col-span-1 space-y-6">
+            <div class="lab-panel p-6">
+                <h1 class="text-xl font-bold text-gray-800 mb-2">Spring Scale Lab</h1>
+                <p class="text-sm text-gray-600 mb-4">Explore Hooke's Law by attaching weights to the spring scale.</p>
+                
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1">Spring Constant ($k$)</label>
+                        <input type="range" id="k-slider" min="5" max="50" value="20" class="w-full">
+                        <div class="flex justify-between text-xs text-gray-600 mt-1">
+                            <span>Soft</span>
+                            <span id="k-value">20 N/m</span>
+                            <span>Stiff</span>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1">Gravity ($g$)</label>
+                        <select id="gravity-select" class="w-full p-2 border rounded text-sm">
+                            <option value="9.81">Earth (9.81 m/s²)</option>
+                            <option value="1.62">Moon (1.62 m/s²)</option>
+                            <option value="24.79">Jupiter (24.79 m/s²)</option>
+                            <option value="0">Zero Gravity</option>
+                        </select>
+                    </div>
+
+                    <button id="reset-btn" class="w-full py-2 bg-red-50 text-red-600 border border-red-200 rounded-lg hover:bg-red-100 transition-colors font-medium">
+                        Reset Experiment
+                    </button>
+                </div>
+            </div>
+
+            <div class="lab-panel p-6">
+                <h2 class="text-sm font-bold text-gray-800 mb-3">Available Weights</h2>
+                <div class="grid grid-cols-2 gap-3">
+                    <div draggable="true" data-mass="0.5" class="weight-item p-3 bg-gray-100 border-2 border-gray-300 rounded text-center">
+                        <div class="text-xs font-bold">500g</div>
+                    </div>
+                    <div draggable="true" data-mass="1.0" class="weight-item p-3 bg-gray-200 border-2 border-gray-400 rounded text-center">
+                        <div class="text-xs font-bold">1kg</div>
+                    </div>
+                    <div draggable="true" data-mass="2.0" class="weight-item p-3 bg-gray-600 text-white border-2 border-gray-800 rounded text-center">
+                        <div class="text-xs font-bold">2kg</div>
+                    </div>
+                    <div draggable="true" data-mass="5.0" class="weight-item p-3 bg-black text-white border-2 border-gray-900 rounded text-center">
+                        <div class="text-xs font-bold">5kg</div>
+                    </div>
+                </div>
+                <p class="text-[10px] text-gray-400 mt-3 italic">Drag a weight onto the scale hook.</p>
+            </div>
+        </div>
+
+        <!-- Main Experiment Area -->
+        <div class="lg:col-span-3 space-y-6">
+            <!-- Digital Readout -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div class="lab-panel p-4 text-center">
+                    <div class="text-xs text-gray-500 uppercase font-bold">Total Mass</div>
+                    <div id="readout-mass" class="text-2xl font-mono font-bold text-blue-600">0.00 kg</div>
+                </div>
+                <div class="lab-panel p-4 text-center">
+                    <div class="text-xs text-gray-500 uppercase font-bold">Force (Weight)</div>
+                    <div id="readout-force" class="text-2xl font-mono font-bold text-green-600">0.00 N</div>
+                </div>
+                <div class="lab-panel p-4 text-center">
+                    <div class="text-xs text-gray-500 uppercase font-bold">Extension ($\Delta x$)</div>
+                    <div id="readout-dist" class="text-2xl font-mono font-bold text-orange-600">0.00 m</div>
+                </div>
+                <div class="lab-panel p-4 flex items-center justify-center">
+                    <button id="log-data-btn" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition shadow-md font-bold">
+                        Log Data
+                    </button>
+                </div>
+            </div>
+
+            <!-- Canvas Container -->
+            <div id="canvas-container">
+                <canvas id="labCanvas"></canvas>
+            </div>
+
+            <!-- Data Table -->
+            <div class="lab-panel overflow-hidden">
+                <div class="p-4 border-b bg-gray-50 flex justify-between items-center">
+                    <h3 class="font-bold text-gray-700">Experimental Log</h3>
+                    <button id="clear-log-btn" class="text-xs text-red-500 hover:underline">Clear Data</button>
+                </div>
+                <div class="max-h-48 overflow-y-auto">
+                    <table class="w-full text-left text-sm">
+                        <thead class="bg-gray-100 text-gray-600 sticky top-0">
+                            <tr>
+                                <th class="p-3">Trial</th>
+                                <th class="p-3">Mass (kg)</th>
+                                <th class="p-3">Force (N)</th>
+                                <th class="p-3">Extension (m)</th>
+                                <th class="p-3">k (calc)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="data-body" class="divide-y divide-gray-100">
+                            <!-- Rows added dynamically -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('labCanvas');
+        const ctx = canvas.getContext('2d');
+        const container = document.getElementById('canvas-container');
+
+        // Physics State
+        let state = {
+            k: 20, // N/m
+            gravity: 9.81, // m/s2
+            attachedMass: 0,
+            extension: 0,
+            damping: 0.95,
+            velocity: 0,
+            currentY: 100,
+            restLength: 150,
+            scaleOrigin: { x: 0, y: 50 },
+            isDraggingWeight: false,
+            draggedMass: 0
+        };
+
+        // UI Elements
+        const kSlider = document.getElementById('k-slider');
+        const kValueDisplay = document.getElementById('k-value');
+        const gravitySelect = document.getElementById('gravity-select');
+        const resetBtn = document.getElementById('reset-btn');
+        const logBtn = document.getElementById('log-data-btn');
+        const clearBtn = document.getElementById('clear-log-btn');
+        const dataBody = document.getElementById('data-body');
+
+        const readoutMass = document.getElementById('readout-mass');
+        const readoutForce = document.getElementById('readout-force');
+        const readoutDist = document.getElementById('readout-dist');
+
+        function resize() {
+            canvas.width = container.clientWidth;
+            canvas.height = container.clientHeight;
+            state.scaleOrigin.x = canvas.width / 2;
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Interaction Logic
+        kSlider.oninput = (e) => {
+            state.k = parseFloat(e.target.value);
+            kValueDisplay.innerText = `${state.k} N/m`;
+        };
+
+        gravitySelect.onchange = (e) => {
+            state.gravity = parseFloat(e.target.value);
+        };
+
+        resetBtn.onclick = () => {
+            state.attachedMass = 0;
+            state.velocity = 0;
+            state.currentY = state.restLength;
+        };
+
+        logBtn.onclick = () => {
+            if (state.attachedMass <= 0) return;
+            
+            const force = state.attachedMass * state.gravity;
+            const ext = state.extension;
+            const kCalc = ext > 0 ? (force / ext).toFixed(2) : "N/A";
+
+            const row = document.createElement('tr');
+            row.innerHTML = `
+                <td class="p-3 font-mono">${dataBody.children.length + 1}</td>
+                <td class="p-3 font-mono">${state.attachedMass.toFixed(2)}</td>
+                <td class="p-3 font-mono">${force.toFixed(2)}</td>
+                <td class="p-3 font-mono">${ext.toFixed(3)}</td>
+                <td class="p-3 font-mono font-bold text-blue-600">${kCalc}</td>
+            `;
+            dataBody.prepend(row);
+        };
+
+        clearBtn.onclick = () => dataBody.innerHTML = '';
+
+        // Drag and Drop implementation
+        const weights = document.querySelectorAll('.weight-item');
+        weights.forEach(w => {
+            w.addEventListener('dragstart', (e) => {
+                e.dataTransfer.setData('mass', w.dataset.mass);
+            });
+        });
+
+        canvas.addEventListener('dragover', (e) => e.preventDefault());
+        canvas.addEventListener('drop', (e) => {
+            e.preventDefault();
+            const mass = parseFloat(e.dataTransfer.getData('mass'));
+            
+            // Check if drop is near the hook (bottom of spring)
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+            
+            const hookX = state.scaleOrigin.x;
+            const hookY = state.scaleOrigin.y + state.currentY;
+
+            // Simple distance check
+            const dist = Math.hypot(mouseX - hookX, mouseY - hookY);
+            if (dist < 100) {
+                state.attachedMass += mass;
+            }
+        });
+
+        // Simple physics loop
+        function update() {
+            // F = ma
+            // Forces: Gravity (m*g) downwards, Spring (-k*x) upwards
+            const targetExtension = (state.attachedMass * state.gravity) / state.k;
+            state.extension = (state.currentY - state.restLength) / 100; // 100 pixels = 1 meter for scale
+
+            const springForce = -state.k * state.extension;
+            const gravityForce = state.attachedMass * state.gravity;
+            const netForce = gravityForce + springForce;
+            
+            // Acceleration (using a dummy mass of 1 for the spring itself if no weight is attached)
+            const effectiveMass = Math.max(state.attachedMass, 0.5); 
+            const acceleration = netForce / effectiveMass;
+
+            state.velocity += acceleration;
+            state.velocity *= state.damping;
+            state.currentY += state.velocity;
+
+            // Update readouts
+            readoutMass.innerText = `${state.attachedMass.toFixed(2)} kg`;
+            readoutForce.innerText = `${(state.attachedMass * state.gravity).toFixed(2)} N`;
+            readoutDist.innerText = `${Math.max(0, state.extension).toFixed(3)} m`;
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            const startX = state.scaleOrigin.x;
+            const startY = state.scaleOrigin.y;
+            const endY = startY + state.currentY;
+
+            // 1. Draw Support Beam
+            ctx.strokeStyle = '#475569';
+            ctx.lineWidth = 8;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(startX - 60, startY - 10);
+            ctx.lineTo(startX + 60, startY - 10);
+            ctx.stroke();
+
+            // 2. Draw Ruler/Background Scale
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 1;
+            ctx.font = '10px monospace';
+            ctx.fillStyle = '#94a3b8';
+            for (let i = 0; i <= 500; i += 10) {
+                const tickY = startY + i;
+                const length = i % 50 === 0 ? 20 : 10;
+                ctx.beginPath();
+                ctx.moveTo(startX + 80, tickY);
+                ctx.lineTo(startX + 80 + length, tickY);
+                ctx.stroke();
+                if (i % 50 === 0) {
+                    ctx.fillText(`${(i/100).toFixed(1)}m`, startX + 105, tickY + 3);
+                }
+            }
+
+            // 3. Draw Spring
+            ctx.strokeStyle = '#64748b';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(startX, startY);
+            
+            const coils = 20;
+            const springWidth = 20;
+            const step = (state.currentY) / coils;
+
+            for (let i = 0; i < coils; i++) {
+                const y = startY + (i * step) + step / 2;
+                const xOffset = i % 2 === 0 ? springWidth : -springWidth;
+                ctx.lineTo(startX + xOffset, y);
+            }
+            ctx.lineTo(startX, endY);
+            ctx.stroke();
+
+            // 4. Draw Hook
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.arc(startX, endY + 10, 10, 0, Math.PI * 1.5);
+            ctx.stroke();
+
+            // 5. Draw Attached Mass (if any)
+            if (state.attachedMass > 0) {
+                const massSize = Math.min(40 + state.attachedMass * 5, 100);
+                ctx.fillStyle = '#1e293b';
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = 'rgba(0,0,0,0.2)';
+                
+                // Draw a trapezoidal weight shape
+                ctx.beginPath();
+                ctx.moveTo(startX - massSize/2, endY + 25);
+                ctx.lineTo(startX + massSize/2, endY + 25);
+                ctx.lineTo(startX + (massSize/2) + 10, endY + 25 + massSize);
+                ctx.lineTo(startX - (massSize/2) - 10, endY + 25 + massSize);
+                ctx.closePath();
+                ctx.fill();
+                
+                ctx.shadowBlur = 0;
+                ctx.fillStyle = 'white';
+                ctx.textAlign = 'center';
+                ctx.font = 'bold 12px sans-serif';
+                ctx.fillText(`${state.attachedMass.toFixed(1)}kg`, startX, endY + 25 + massSize/2 + 5);
+            }
+        }
+
+        function loop() {
+            update();
+            draw();
+            requestAnimationFrame(loop);
+        }
+
+        window.onload = loop;
+    </script>
+</body>
+</html>
